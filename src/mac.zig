@@ -21,7 +21,8 @@ const c = struct {
     extern fn CGWarpMouseCursorPosition(to: Point) i32;
 };
 
-pub const command: usize = 1 << 20;
+/// With the bit of the left one of its two keys.
+pub const command: usize = 1 << 20 | 1 << 3;
 pub const function: usize = 1 << 23;
 
 /// Has SDL keep the app out of the Dock and never bring it to the front. To be called first.
@@ -72,18 +73,37 @@ fn post(event: ?Id) !void {
     send(fn (Id, Sel, Id, bool) callconv(.c) void, try app(), "postEvent:atStart:", .{ event orelse return error.NoEvent, false });
 }
 
-/// Presses and releases a key of the window in front.
+const Kind = enum(usize) { down = 10, up = 11, modifiers = 12 };
+
+/// Presses and releases a key of the window in front, with the Command key held if it is in `mods`.
 pub fn key(chars: [:0]const u8, code: u16, mods: usize) !void {
     if (!on_mac) return error.Unsupported;
+    const left_command = 55;
+    const with_command = mods & command == command;
+    // A keyboard tells of Command by itself, which is where SDL has it from.
+    if (with_command) try postKey(.modifiers, "", left_command, mods);
+    try postKey(.down, chars, code, mods);
+    try postKey(.up, chars, code, mods);
+    if (with_command) try postKey(.modifiers, "", left_command, 0);
+}
+
+fn postKey(kind: Kind, chars: [:0]const u8, code: u16, mods: usize) !void {
     const window = try front();
     const text = try string(chars);
     const none: ?Id = null;
-    for ([_]usize{ 10, 11 }) |kind| try post(send(
+    try post(send(
         fn (Id, Sel, usize, Point, usize, f64, isize, ?Id, Id, Id, bool, u16) callconv(.c) ?Id,
         c.objc_getClass("NSEvent").?,
         "keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:",
-        .{ kind, Point{ .x = 0, .y = 0 }, mods, now(), numberOf(window), none, text, text, false, code },
+        .{ @backingInt(kind), Point{ .x = 0, .y = 0 }, mods, now(), numberOf(window), none, text, text, false, code },
     ));
+}
+
+/// Where the system has the window in front, with its title bar, and the screen it is on.
+pub fn frame() ![]const u8 {
+    if (!on_mac) return error.Unsupported;
+    const s = send(fn (Id, Sel) callconv(.c) ?Id, try front(), "stringWithSavedFrame", .{}) orelse return error.NoFrame;
+    return std.mem.span(send(fn (Id, Sel) callconv(.c) ?[*:0]const u8, s, "UTF8String", .{}) orelse return error.NoFrame);
 }
 
 /// Clicks at `at` in the window in front, from the top left of its content, which is `height` high.

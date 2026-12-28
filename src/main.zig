@@ -112,6 +112,12 @@ const Tryout = struct {
         .{ fill, 4000 },
         .{ filled, 4000 },
         .{ unfilled, 100 },
+        // Once more, from the size it came back with.
+        .{ fill, 4000 },
+        .{ filled, 4000 },
+        .{ unfilled, 100 },
+        .{ grow, 1200 },
+        .{ grown, 100 },
         .{ rest, 4000 },
         .{ rested, 0 },
     };
@@ -211,7 +217,9 @@ const Tryout = struct {
         self.before = now;
     }
 
-    fn fill(_: *Tryout, cx: *zui.EventCx) !void {
+    fn fill(self: *Tryout, cx: *zui.EventCx) !void {
+        self.before = cx.window.?.size;
+        self.tellFrame("before the full screen");
         cx.setFullScreen(true);
     }
 
@@ -223,7 +231,12 @@ const Tryout = struct {
 
     fn unfilled(self: *Tryout, cx: *zui.EventCx) !void {
         const now = cx.window.?.size;
-        self.report.check(now[0] == self.before[0] and now[1] == self.before[1], "back from it is {d}x{d}", .{ now[0], now[1] });
+        self.report.check(now[0] == self.before[0] and now[1] == self.before[1], "back from {d}x{d} is {d}x{d}", .{ self.before[0], self.before[1], now[0], now[1] });
+        self.tellFrame("after it");
+    }
+
+    fn tellFrame(self: *Tryout, when: []const u8) void {
+        self.report.say("     {s} the system has the window at {s}", .{ when, mac.frame() catch |err| @errorName(err) });
     }
 
     fn rest(self: *Tryout, _: *zui.EventCx) !void {
