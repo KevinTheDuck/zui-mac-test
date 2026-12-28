@@ -11,9 +11,13 @@ permissions:
   contents: write
 
 jobs:
-  test:
+  build:
+    name: Build for ${{ matrix.arch }}
     runs-on: macos-latest
     timeout-minutes: 45
+    strategy:
+      matrix:
+        arch: [aarch64, x86_64]
 
     steps:
       - uses: actions/checkout@v4
@@ -23,24 +27,55 @@ jobs:
           repository: KevinTheDuck/ZUI
           path: zui
 
+      # What is to be tried before it is in ZUI.
+      - run: if [ -f zui.patch ]; then git -C zui apply "$PWD/zui.patch"; fi
+
       - uses: mlugg/setup-zig@v2
         with:
           version: 0.17.1
           use-cache: false
 
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .zig-cache
+            zig-pkg
+          key: ${{ matrix.arch }}-${{ github.run_id }}
+          restore-keys: ${{ matrix.arch }}-
+
       - name: Build for macOS 13 and later
         run: |
           for wait in 5 15 45; do zig build -l > /dev/null && break; sleep $wait; done
-          for arch in aarch64 x86_64; do
-            zig build -Dtarget=$arch-macos.13.0 -Doptimize=ReleaseSafe -Dsdk="$(xcrun --show-sdk-path)" -p "out/$arch" --summary all
-          done
+          zig build -Dtarget=${{ matrix.arch }}-macos.13.0 -Doptimize=ReleaseSafe -Dsdk="$(xcrun --show-sdk-path)" --summary all
+          mv zig-out/bin/zui-test zui-test-${{ matrix.arch }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: built-${{ matrix.arch }}
+          path: zui-test-${{ matrix.arch }}
+          retention-days: 1
+
+  test:
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: built-*
+          path: built
+          merge-multiple: true
 
       - name: Put the app together
         run: |
           app="Trying ZUI.app"
           mkdir -p "$app/Contents/MacOS"
           cp Info.plist "$app/Contents/"
-          lipo -create out/*/bin/zui-test -output "$app/Contents/MacOS/zui-test"
+          lipo -create built/* -output "$app/Contents/MacOS/zui-test"
+          chmod +x "$app/Contents/MacOS/zui-test"
           codesign --force --sign - "$app"
           ditto -ck --keepParent "$app" zui-test.zip
 
@@ -65,11 +100,20 @@ jobs:
       - name: Try it with clicks, keys and the full screen
         if: always()
         run: |
-          open -W --stderr loud.txt "Trying ZUI.app" --args "$PWD/results/loud" --take-over &
-          sleep 20 && screencapture -x results/screen.png || true
-          wait
+          mkdir -p results/screens
+          (for i in $(seq -w 1 45); do sleep 2; screencapture -x "results/screens/$i.png"; done) &
+          open -W --stderr loud.txt "Trying ZUI.app" --args "$PWD/results/loud" --take-over || true
+          kill $! || true
           cat results/loud/report.txt
           grep -q "^done, 0 failed" results/loud/report.txt
+
+      - name: Try the build for Intel's processors
+        if: always()
+        run: |
+          arch -x86_64 /usr/bin/true || { echo "This Mac cannot run it"; exit 0; }
+          arch -x86_64 "Trying ZUI.app/Contents/MacOS/zui-test" "$PWD/results/intel" 2> intel.txt || true
+          cat results/intel/report.txt
+          grep -q "^done, 0 failed" results/intel/report.txt
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -79,3 +123,4 @@ jobs:
             results
             quiet.txt
             loud.txt
+            intel.txt

@@ -82,6 +82,7 @@ const Tryout = struct {
     line: zui.TextField = .{},
     before: [2]f32 = .{ 0, 0 },
     busy_us: i64 = 0,
+    second: struct { renders: u32 = 0, size: [2]f32 = .{ 0, 0 }, gone: bool = false } = .{},
 
     /// What is done, and how long after it the next is.
     const Step = struct { *const fn (*Tryout, *zui.EventCx) anyerror!void, i64 };
@@ -103,6 +104,9 @@ const Tryout = struct {
         .{ clickField, 1000 },
         .{ typeWord, 1000 },
         .{ typeShortcut, 1000 },
+        .{ copy, 1000 },
+        .{ paste, 1000 },
+        .{ pasted, 100 },
         .{ clickMenu, 1000 },
         .{ typeDown, 500 },
         .{ typeEnter, 1000 },
@@ -118,6 +122,17 @@ const Tryout = struct {
         .{ unfilled, 100 },
         .{ grow, 1200 },
         .{ grown, 100 },
+        .{ openSecond, 2000 },
+        .{ secondShown, 2500 },
+        .{ secondGone, 100 },
+        .{ minimize, 2500 },
+        .{ minimized, 2500 },
+        .{ raised, 100 },
+        .{ maximize, 2500 },
+        .{ maximized, 2500 },
+        .{ unmaximized, 100 },
+        .{ darken, 2500 },
+        .{ lighten, 1000 },
         .{ rest, 4000 },
         .{ rested, 0 },
     };
@@ -185,6 +200,24 @@ const Tryout = struct {
         try mac.key("t", 17, mac.command);
     }
 
+    fn copy(self: *Tryout, _: *zui.EventCx) !void {
+        self.report.check(std.mem.eql(u8, self.line.text(), "zui"), "a field has \"{s}\"", .{self.line.text()});
+        try mac.key("a", 0, mac.command);
+        try mac.key("c", 8, mac.command);
+    }
+
+    fn paste(self: *Tryout, cx: *zui.EventCx) !void {
+        const copied = try cx.clipboardText(cx.app.gpa);
+        defer cx.app.gpa.free(copied);
+        self.report.check(std.mem.eql(u8, copied, "zui"), "copied \"{s}\"", .{copied});
+        try cx.setClipboardText("mac");
+        try mac.key("v", 9, mac.command);
+    }
+
+    fn pasted(self: *Tryout, _: *zui.EventCx) !void {
+        self.report.check(std.mem.eql(u8, self.line.text(), "mac"), "pasted over it, the field has \"{s}\"", .{self.line.text()});
+    }
+
     fn clickMenu(_: *Tryout, cx: *zui.EventCx) !void {
         try mac.click(.{ 80, 160 }, cx.window.?.size[1]);
     }
@@ -199,7 +232,6 @@ const Tryout = struct {
 
     fn typed(self: *Tryout, _: *zui.EventCx) !void {
         self.report.check(self.clicks == 1, "a button was clicked {d} times", .{self.clicks});
-        self.report.check(std.mem.eql(u8, self.line.text(), "zui"), "a field has \"{s}\"", .{self.line.text()});
         self.report.check(self.picks == 1, "a shortcut of the menu bar worked {d} times", .{self.picks});
         self.report.check(self.items == 1, "an item of a menu was chosen {d} times", .{self.items});
     }
@@ -237,6 +269,58 @@ const Tryout = struct {
 
     fn tellFrame(self: *Tryout, when: []const u8) void {
         self.report.say("     {s} the system has the window at {s}", .{ when, mac.frame() catch |err| @errorName(err) });
+    }
+
+    fn openSecond(self: *Tryout, cx: *zui.EventCx) !void {
+        _ = try cx.openWindow(Second, .{ .of = self }, .{ .title = "A second window", .size = .{ 460, 260 } });
+    }
+
+    fn secondShown(self: *Tryout, _: *zui.EventCx) !void {
+        const s = self.second;
+        self.report.check(s.renders > 0 and !s.gone and s.size[0] == 460 and s.size[1] == 260, "a second window is {d}x{d}", .{ s.size[0], s.size[1] });
+    }
+
+    fn secondGone(self: *Tryout, _: *zui.EventCx) !void {
+        self.report.check(self.second.gone, "the second window closed", .{});
+    }
+
+    fn minimize(_: *Tryout, cx: *zui.EventCx) !void {
+        cx.minimizeWindow();
+    }
+
+    fn minimized(self: *Tryout, cx: *zui.EventCx) !void {
+        self.report.check(!cx.window.?.visible, "the window was minimized", .{});
+        cx.raiseWindow();
+    }
+
+    fn raised(self: *Tryout, cx: *zui.EventCx) !void {
+        self.report.check(cx.window.?.visible, "the window came back", .{});
+    }
+
+    fn maximize(self: *Tryout, cx: *zui.EventCx) !void {
+        self.before = cx.window.?.size;
+        cx.toggleMaximize();
+    }
+
+    fn maximized(self: *Tryout, cx: *zui.EventCx) !void {
+        const now = cx.window.?.size;
+        self.report.check(now[0] > self.before[0] and now[1] > self.before[1], "maximized is {d}x{d}", .{ now[0], now[1] });
+        cx.toggleMaximize();
+    }
+
+    fn unmaximized(self: *Tryout, cx: *zui.EventCx) !void {
+        const now = cx.window.?.size;
+        self.report.check(now[0] == self.before[0] and now[1] == self.before[1], "back from {d}x{d} is {d}x{d}", .{ self.before[0], self.before[1], now[0], now[1] });
+    }
+
+    fn darken(self: *Tryout, cx: *zui.EventCx) !void {
+        self.page = .controls;
+        cx.setScheme(.dark);
+    }
+
+    fn lighten(self: *Tryout, cx: *zui.EventCx) !void {
+        self.report.check(cx.app.appearance(cx) == .dark, "it turned dark", .{});
+        cx.setScheme(.system);
     }
 
     fn rest(self: *Tryout, _: *zui.EventCx) !void {
@@ -295,6 +379,29 @@ const Tryout = struct {
 
     fn picked(self: *Tryout, _: *zui.EventCx, _: *const Picked) void {
         self.picks += 1;
+    }
+};
+
+/// A window that closes by itself.
+const Second = struct {
+    of: *Tryout,
+
+    pub fn mounted(self: *Second, cx: *zui.EventCx) !void {
+        _ = try cx.after(3000, self, close);
+    }
+
+    pub fn deinit(self: *Second, _: *zui.App) void {
+        self.of.second.gone = true;
+    }
+
+    fn close(_: *Second, cx: *zui.EventCx) void {
+        cx.closeWindow();
+    }
+
+    pub fn render(self: *Second, cx: *zui.RenderCx) *zui.Element {
+        self.of.second.renders += 1;
+        self.of.second.size = cx.windowSize();
+        return ui.div(cx, .{ .style = .{ .padding = .px(24) } }).child("A second window");
     }
 };
 
