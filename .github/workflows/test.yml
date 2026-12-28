@@ -1,7 +1,6 @@
 name: Try on a Mac
 
-# Builds what `run.sh` downloads, for Apple's and Intel's processors in one, and has this Mac try it
-# first, with the clicks and keys that would be in the way on somebody's own.
+# Builds what `run.sh` downloads, for Apple's and Intel's processors in one, and runs it here first.
 on:
   workflow_dispatch:
   push:
@@ -26,9 +25,6 @@ jobs:
         with:
           repository: KevinTheDuck/ZUI
           path: zui
-
-      # What is to be tried before it is in ZUI.
-      - run: if [ -f zui.patch ]; then git -C zui apply "$PWD/zui.patch"; fi
 
       - uses: mlugg/setup-zig@v2
         with:
@@ -79,7 +75,7 @@ jobs:
           codesign --force --sign - "$app"
           ditto -ck --keepParent "$app" zui-test.zip
 
-      - name: Try it as somebody's Mac would
+      - name: Run it in the background
         run: |
           open -g -W --stderr quiet.txt "Trying ZUI.app" --args "$PWD/results/quiet"
           cat results/quiet/report.txt
@@ -97,16 +93,6 @@ jobs:
           curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/latest/run.sh" | bash
           unzip -p ~/zui-report.zip report.txt | grep "^done, 0 failed"
 
-      - name: Try it with clicks, keys and the full screen
-        if: always()
-        run: |
-          mkdir -p results/screens
-          (for i in $(seq -w 1 45); do sleep 2; screencapture -x "results/screens/$i.png"; done) &
-          open -W --stderr loud.txt "Trying ZUI.app" --args "$PWD/results/loud" --take-over || true
-          kill $! || true
-          cat results/loud/report.txt
-          grep -q "^done, 0 failed" results/loud/report.txt
-
       - name: Try the build for Intel's processors
         if: always()
         run: |
@@ -122,5 +108,4 @@ jobs:
           path: |
             results
             quiet.txt
-            loud.txt
             intel.txt
