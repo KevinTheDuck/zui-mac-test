@@ -1,0 +1,81 @@
+name: Try on a Mac
+
+# Builds what `run.sh` downloads, for Apple's and Intel's processors in one, and has this Mac try it
+# first, with the clicks and keys that would be in the way on somebody's own.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          repository: KevinTheDuck/ZUI
+          path: zui
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+          use-cache: false
+
+      - name: Build for macOS 13 and later
+        run: |
+          for wait in 5 15 45; do zig build -l > /dev/null && break; sleep $wait; done
+          for arch in aarch64 x86_64; do
+            zig build -Dtarget=$arch-macos.13.0 -Doptimize=ReleaseSafe -Dsdk="$(xcrun --show-sdk-path)" -p "out/$arch" --summary all
+          done
+
+      - name: Put the app together
+        run: |
+          app="Trying ZUI.app"
+          mkdir -p "$app/Contents/MacOS"
+          cp Info.plist "$app/Contents/"
+          lipo -create out/*/bin/zui-test -output "$app/Contents/MacOS/zui-test"
+          codesign --force --sign - "$app"
+          ditto -ck --keepParent "$app" zui-test.zip
+
+      - name: Try it as somebody's Mac would
+        run: |
+          open -g -W --stderr quiet.txt "Trying ZUI.app" --args "$PWD/results/quiet"
+          cat results/quiet/report.txt
+          grep -q "^done, 0 failed" results/quiet/report.txt
+
+      - name: Publish it for run.sh
+        run: |
+          gh release view latest > /dev/null 2>&1 || gh release create latest --title "ZUI on a Mac" --notes "What \`run.sh\` downloads."
+          gh release upload latest --clobber zui-test.zip run.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Run the line somebody is given
+        run: |
+          curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/latest/run.sh" | bash
+          unzip -p ~/zui-report.zip report.txt | grep "^done, 0 failed"
+
+      - name: Try it with clicks, keys and the full screen
+        if: always()
+        run: |
+          open -W --stderr loud.txt "Trying ZUI.app" --args "$PWD/results/loud" --take-over &
+          sleep 20 && screencapture -x results/screen.png || true
+          wait
+          cat results/loud/report.txt
+          grep -q "^done, 0 failed" results/loud/report.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results
+          path: |
+            results
+            quiet.txt
+            loud.txt

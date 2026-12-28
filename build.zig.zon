@@ -1,0 +1,9 @@
+.{
+    .name = .zui_mac_test,
+    .version = "0.0.0",
+    .fingerprint = 0x11f386939c1bb4aa,
+    .minimum_zig_version = "0.17.1",
+    // A checkout of ZUI, or a link to one.
+    .dependencies = .{ .zui = .{ .path = "zui" } },
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+}

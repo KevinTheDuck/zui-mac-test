@@ -1,0 +1,5 @@
+zui
+.zig-cache
+zig-out
+zig-pkg
+results
